@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Peta Pengaduan Rokok Ilegal - Bea Cukai Bogor</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; display: flex; height: 100vh; overflow: hidden; background-color: #f8f9fa;}
+        
+        /* Panel Masukan di sebelah kiri */
+        #input-panel { width: 380px; background-color: #ffffff; padding: 20px; border-right: 2px solid #e0e0e0; display: flex; flex-direction: column; overflow-y: auto; box-sizing: border-box; box-shadow: 2px 0 5px rgba(0,0,0,0.05); z-index: 10;}
+        
+        /* Wadah Peta di sebelah kanan */
+        #map { flex-grow: 1; height: 100%; position: relative;}
+
+        /* Header Styling */
+        .header-title { color: #2c3e50; margin-bottom: 0; font-size: 20px; font-weight: 800; text-transform: uppercase;}
+        .header-subtitle { color: #7f8c8d; margin-top: 5px; margin-bottom: 25px; font-size: 14px; font-weight: 600; letter-spacing: 1px;}
+        
+        /* Gaya Form Input */
+        .form-group { margin-bottom: 12px; }
+        label { display: block; margin-bottom: 4px; font-weight: 600; color: #34495e; font-size: 13px;}
+        input[type="text"] { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 14px; transition: border-color 0.3s;}
+        input[type="text"]:focus { border-color: #3498db; outline: none; }
+        
+        button { background-color: #0d6efd; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; width: 100%; font-size: 15px; font-weight: bold; transition: background 0.3s; margin-top: 10px; box-shadow: 0 2px 4px rgba(13,110,253,0.2);}
+        button:hover { background-color: #0b5ed7; }
+        button:disabled { background-color: #9ec5fe; cursor: not-allowed; }
+
+        .list-header { margin-top: 25px; border-top: 2px solid #f1f5f9; padding-top: 15px; font-weight: bold; color: #475569; font-size: 14px;}
+        #report-list { list-style: none; padding: 0; margin-top: 10px; }
+        #report-list li { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; margin-bottom: 8px; font-size: 12px; color: #64748b; }
+        
+        /* Status Loading */
+        #loading-status { display: none; margin-top: 15px; color: #b45309; background-color: #fef3c7; padding: 10px; border-radius: 6px; border: 1px solid #fde68a; text-align: center; font-size: 13px; font-weight: 600;}
+
+        /* Keterangan Legenda */
+        .legend-box { background: white; padding: 10px; border-radius: 6px; border: 1px solid #e2e8f0; margin-top: 15px; font-size: 12px; color: #64748b;}
+        .legend-circle { display: inline-block; width: 12px; height: 12px; background-color: #e74c3c; border-radius: 50%; opacity: 0.7; vertical-align: middle; margin-right: 5px;}
+
+        /* Owner Mark / Watermark */
+        .owner-mark {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000; /* Memastikan berada di atas peta */
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 18px;
+            font-weight: bold;
+            color: #2c3e50;
+            background-color: rgba(255, 255, 255, 0.7);
+            padding: 5px 10px;
+            border-radius: 4px;
+            border: 1px solid #bdc3c7;
+            pointer-events: none; /* Kursor tembus pandang, tidak mengganggu klik peta */
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="input-panel">
+        <h2 class="header-title">PETA LAPORAN PENGADUAN ROKOK ILEGAL</h2>
+        <div class="header-subtitle">PLI BEA CUKAI BOGOR</div>
+        
+        <div class="form-group">
+            <label>Provinsi</label>
+            <input type="text" id="provinsi" value="Jawa Barat">
+        </div>
+        <div class="form-group">
+            <label>Kota/Kabupaten *</label>
+            <input type="text" id="kotakab" placeholder="Contoh: Kabupaten Bogor" required>
+        </div>
+        <div class="form-group">
+            <label>Kecamatan *</label>
+            <input type="text" id="kecamatan" placeholder="Contoh: Cibinong" required>
+        </div>
+        <div class="form-group">
+            <label>Kelurahan/Desa</label>
+            <input type="text" id="kelurahan" placeholder="Bisa dikosongkan jika tidak tahu">
+        </div>
+        
+        <button id="add-btn" onclick="addReport()">Input Pengaduan</button>
+        
+        <div id="loading-status">Sedang memetakan lokasi...</div>
+
+        <div class="legend-box">
+            <span class="legend-circle"></span> Semakin besar lingkaran, semakin banyak laporan di titik tersebut.
+        </div>
+
+        <div class="list-header">5 Pengaduan Terakhir</div>
+        <ul id="report-list"></ul>
+    </div>
+
+    <div id="map">
+        <div class="owner-mark">-FOK</div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Memusatkan peta di area Bogor
+        var map = L.map('map', {
+            zoomControl: false // Memindahkan tombol zoom agar tidak tertabrak elemen lain
+        }).setView([-6.5950, 106.7890], 11);
+
+        // Menambahkan kembali tombol zoom di pojok kanan atas
+        L.control.zoom({
+            position: 'topright'
+        }).addTo(map);
+
+        // PERUBAHAN: Menggunakan peta dasar CartoDB Positron (Grayscale/Terang)
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 20
+        }).addTo(map);
+
+        // Layer grup untuk menampung semua lingkaran
+        var markerGroup = L.layerGroup().addTo(map);
+        var reportsData = [];
+
+        window.onload = function() {
+            var storedData = localStorage.getItem('petaRokokIlegalData');
+            if (storedData) {
+                reportsData = JSON.parse(storedData);
+                renderAllMarkers();
+                updateReportList();
+            }
+        };
+
+        async function addReport() {
+            var prov = document.getElementById('provinsi').value.trim();
+            var kota = document.getElementById('kotakab').value.trim();
+            var kec = document.getElementById('kecamatan').value.trim();
+            var kel = document.getElementById('kelurahan').value.trim();
+            var addBtn = document.getElementById('add-btn');
+            var status = document.getElementById('loading-status');
+
+            if (kota === "" || kec === "") {
+                alert("Kota/Kabupaten dan Kecamatan wajib diisi!");
+                return;
+            }
+
+            addBtn.disabled = true;
+            status.style.display = "block";
+
+            var addressString = "";
+            if (kel) addressString += kel + ", ";
+            addressString += kec + ", " + kota + ", " + prov + ", Indonesia";
+
+            try {
+                var response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(addressString)}&limit=1`);
+                var results = await response.json();
+
+                if (results && results.length > 0) {
+                    var location = results[0];
+                    var lat = parseFloat(location.lat);
+                    var lon = parseFloat(location.lon);
+
+                    var cleanAddressName = kel ? kel + ", " + kec : kec;
+                    var locationId = (kota + kec + kel).toLowerCase().replace(/[\s,]/g, '');
+
+                    reportsData.push({
+                        id: locationId,
+                        displayName: cleanAddressName,
+                        fullInput: `Kel. ${kel || '-'}, Kec. ${kec}, ${kota}`,
+                        lat: lat,
+                        lon: lon,
+                        timestamp: new Date().toLocaleString('id-ID')
+                    });
+
+                    localStorage.setItem('petaRokokIlegalData', JSON.stringify(reportsData));
+
+                    renderAllMarkers();
+                    updateReportList();
+                    map.setView([lat, lon], 13);
+
+                    document.getElementById('kecamatan').value = '';
+                    document.getElementById('kelurahan').value = '';
+
+                } else {
+                    alert("Lokasi tidak ditemukan. Coba periksa ejaan Kelurahan/Kecamatan/Kota Anda.");
+                }
+            } catch (error) {
+                console.error(error);
+                alert("Terjadi kesalahan koneksi saat mencari lokasi.");
+            } finally {
+                addBtn.disabled = false;
+                status.style.display = "none";
+            }
+        }
+
+        function renderAllMarkers() {
+            markerGroup.clearLayers();
+
+            var locationCounts = {};
+            reportsData.forEach(function(r) {
+                locationCounts[r.id] = (locationCounts[r.id] || 0) + 1;
+            });
+
+            var uniqueLocations = {};
+            reportsData.forEach(function(report) {
+                if (!uniqueLocations[report.id]) {
+                    uniqueLocations[report.id] = {
+                        displayName: report.displayName,
+                        fullInput: report.fullInput,
+                        lat: report.lat,
+                        lon: report.lon,
+                        count: locationCounts[report.id]
+                    };
+                }
+            });
+
+            for (var id in uniqueLocations) {
+                var loc = uniqueLocations[id];
+                
+                var calculatedRadius = 8 + ((loc.count - 1) * 6); 
+
+                var popupText = `
+                    <div style="text-align:center; font-family:sans-serif;">
+                        <strong style="font-size:14px; color:#2c3e50;">${loc.displayName.toUpperCase()}</strong><br>
+                        <span style="font-size:11px; color:#7f8c8d;">${loc.fullInput}</span><br>
+                        <hr style="margin:8px 0; border:0; border-top:1px solid #ecf0f1;">
+                        <span style="font-size:12px;">Total Pengaduan:</span><br>
+                        <strong style="font-size:22px; color:#e74c3c;">${loc.count}</strong>
+                    </div>
+                `;
+
+                var marker = L.circleMarker([loc.lat, loc.lon], {
+                    radius: calculatedRadius,
+                    fillColor: "#e74c3c", 
+                    color: "#c0392b", 
+                    weight: 2,
+                    opacity: 0.9,
+                    fillOpacity: 0.6 
+                });
+
+                marker.bindPopup(popupText);
+                markerGroup.addLayer(marker);
+            }
+        }
+
+        function updateReportList() {
+            var listHtml = "";
+            var lastReports = reportsData.slice(-5).reverse();
+            lastReports.forEach(function(r) {
+                listHtml += `<li><b>${r.displayName}</b><br><span style="font-size:10px; color:#94a3b8;">${r.timestamp}</span></li>`;
+            });
+            
+            if(reportsData.length > 0) {
+                 listHtml += `<li style="text-align:center; background:none; border:none; padding:0;"><button onclick="clearData()" style="background:#ef4444; padding:8px; font-size:12px; margin-top:5px; width:auto; color:white;">Hapus Semua Data</button></li>`;
+            }
+            document.getElementById('report-list').innerHTML = listHtml;
+        }
+
+        function clearData() {
+            if(confirm("Yakin ingin menghapus semua rekap laporan rokok ilegal di peta ini?")) {
+                localStorage.removeItem('petaRokokIlegalData');
+                reportsData = [];
+                markerGroup.clearLayers();
+                updateReportList();
+                map.setView([-6.5950, 106.7890], 11);
+            }
+        }
+    </script>
+</body>
+</html>
